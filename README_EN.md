@@ -1,0 +1,84 @@
+# 🕐 Automatic Windows Time / Timezone / Region Sync
+
+[中文](README.md) | English
+
+Double-click to run: automatically syncs your Windows timezone and region from your IP location. No manual timezone lookup, no commands to remember.
+
+![Screenshot](https://github.com/user-attachments/assets/83362426-a071-4d88-89f2-7e9e8ff1420f)
+
+## ✨ Features
+
+| Feature | Description |
+|---------|-------------|
+| **Double-click to run** | No install, no setup — just double-click `修改时间.bat` |
+| **Auto admin elevation** | Automatically triggers the UAC prompt; changing timezone/region needs admin rights and the script handles it |
+| **IP-based geolocation** | Calls ip-api.com via PowerShell to locate your current IP |
+| **Public IP display** | Shows your public IPv4 and IPv6 addresses |
+| **Location display** | Shows country, region, and city, in Chinese and English |
+| **IANA timezone display** | Shows the IANA timezone for your IP (e.g. Asia/Shanghai) |
+| **Auto timezone setting** | Sets the Windows system timezone from the lookup result |
+| **Auto region setting** | Sets the Windows region (GeoID) from the lookup result |
+| **UTF-8, no garbled text** | Full UTF-8 encoding so Chinese displays correctly |
+| **No flash-close** | Smart anchor keeps the result window open instead of vanishing |
+| **Bilingual display** | Key information shown in both Chinese and English |
+
+## 🏗️ How It Works
+
+```mermaid
+flowchart TD
+    A[Double-click 修改时间.bat] --> B{Already admin?}
+    B -->|No| C[Show UAC elevation prompt]
+    C --> B
+    B -->|Yes| D[PowerShell calls ip-api.com]
+    D --> E[Get IP geolocation]
+    E --> F[Show public IPv4 / IPv6]
+    F --> G[Show country / region / city]
+    G --> H[Show IANA timezone]
+    H --> I[Set Windows timezone]
+    I --> J[Set Windows region GeoID]
+    J --> K[Show results<br>window stays open]
+```
+
+## 🚀 Quick Start
+
+### Requirements
+
+- Windows 10 / Windows 11
+- Internet access (to query ip-api.com for IP geolocation)
+- Administrator rights (the script requests UAC elevation automatically)
+
+### Usage
+
+1. Download `修改时间.bat` (or clone this repo)
+2. Double-click to run
+3. Click "Yes" on the UAC prompt
+4. Wait for the location results and automatic setup to finish
+
+```bash
+# Clone the repo
+git clone https://github.com/jimu2000/Automatic-Time.git
+```
+
+## 📁 Files
+
+| File | Description |
+|------|-------------|
+| `修改时间.bat` | Main script: elevation, IP lookup, info display, timezone & region setup |
+
+## ❓ FAQ
+
+**Q: It asks for UAC. Can I run it without admin rights?**
+A: No. Changing the Windows timezone and region requires administrator rights. The script requests them automatically — just click "Yes".
+
+**Q: The location is wrong. What gives?**
+A: Location comes from ip-api.com's IP database. If you're behind a proxy or VPN, it shows the proxy exit's location, not your real one — that's expected.
+
+**Q: The window flashes and disappears before I can read it?**
+A: The script has a built-in anchor that keeps the result window open. If it still closes instantly, your antivirus may be blocking it — whitelist the script and try again.
+
+**Q: Do I need to reboot after the timezone changes?**
+A: No, it takes effect immediately — the taskbar clock updates to the new timezone right away.
+
+## 📄 License
+
+MIT License — use it however you like.
