@@ -40,9 +40,53 @@ try {
     $web = New-Object System.Net.WebClient
     $web.Encoding = [System.Text.Encoding]::UTF8
 
-    # --- 1. 请求核心数据 (双语) ---
-    $api_en = Invoke-RestMethod -Uri 'http://ip-api.com/json/' -TimeoutSec 10
-    $api_zh = Invoke-RestMethod -Uri 'http://ip-api.com/json/?lang=zh-CN' -TimeoutSec 10
+    # --- 1. 请求核心数据（多源备用：ip-api → ipapi.co → ipinfo.io）---
+    # 原脚本只依赖 ip-api.com 一个 API（且是 HTTP 明文），挂了或被墙整个脚本就失败。
+    # 现改用 HTTPS 并加两个备用源，各源字段名不同，这里统一映射成 api_en/api_zh 结构。
+    $geo = $null
+    $geoZh = $null
+    $sources = @(
+        @{ Name='ip-api';    En='https://ip-api.com/json/';     Zh='https://ip-api.com/json/?lang=zh-CN' },
+        @{ Name='ipapi.co';  En='https://ipapi.co/json/';        Zh=$null },
+        @{ Name='ipinfo.io'; En='https://ipinfo.io/json';        Zh=$null }
+    )
+    foreach ($src in $sources) {
+        try {
+            $raw = Invoke-RestMethod -Uri $src.En -TimeoutSec 10 -ErrorAction Stop
+            if ($src.Name -eq 'ip-api') {
+                if ($raw.status -ne 'success') { throw "ip-api 返回失败" }
+                $geo = $raw
+                try { $geoZh = Invoke-RestMethod -Uri $src.Zh -TimeoutSec 10 -ErrorAction Stop } catch { $geoZh = $raw }
+            } elseif ($src.Name -eq 'ipapi.co') {
+                if ($raw.error) { throw "ipapi.co 返回错误" }
+                $geo = [PSCustomObject]@{
+                    query = $raw.ip; city = $raw.city; country = $raw.country_name
+                    countryCode = $raw.country_code; timezone = $raw.timezone
+                }
+                $geoZh = [PSCustomObject]@{ country = $raw.country_name; regionName = $raw.region; city = $raw.city }
+            } else {
+                # ipinfo.io 的 country 是国家代码，用 RegionInfo 取英文全名
+                $enName = $raw.country
+                try { $enName = (New-Object System.Globalization.RegionInfo($raw.country)).EnglishName } catch {}
+                $geo = [PSCustomObject]@{
+                    query = $raw.ip; city = $raw.city; country = $enName
+                    countryCode = $raw.country; timezone = $raw.timezone
+                }
+                $geoZh = [PSCustomObject]@{ country = $enName; regionName = $raw.region; city = $raw.city }
+            }
+            Write-Host ("[定位来源] " + $src.Name) -ForegroundColor Gray
+            break
+        } catch {
+            Write-Host ("[定位] " + $src.Name + " 不可用，尝试下一个...") -ForegroundColor DarkYellow
+        }
+    }
+    if (-not $geo -or -not $geo.timezone) {
+        Write-Host "[定位错误] 所有 IP 定位服务均不可达，无法继续同步" -ForegroundColor Red
+        Read-Host "请按回车键退出..."
+        exit
+    }
+    $api_en = $geo
+    $api_zh = $geoZh
 
     # --- 2. 显示网络信息 ---
     $ipv4 = $api_en.query; if (-not $ipv4) { $ipv4 = "未检测到" }
