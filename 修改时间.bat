@@ -3,14 +3,14 @@ cd /d "%~dp0"
 :: --- 1. 强制 UTF-8 避免中文乱码 ---
 chcp 65001 >nul
 
-:: --- 2. 自动请求管理员权限 ---
->nul 2>&1 "%SYSTEMROOT%\system32\cacls.exe" "%SYSTEMROOT%\system32\config\system"
+:: --- 2. 自动请求管理员权限（net session 检测，兼容 Win7-Win11；cacls 已弃用）---
+net session >nul 2>&1
 if '%errorlevel%' NEQ '0' (
     powershell start-process 'cmd.exe' -ArgumentList '/c \"\"%~0\"\"' -verb runas
     exit /B
 )
 
-title 全自动同步 (双语修复版)
+title 全自动同步 (双语修复版 v2 - Win版本兼容修复)
 cls
 echo --------------------------------------------------
 echo [1/3] 正在初始化环境...
@@ -64,30 +64,90 @@ try {
         Write-Host ("[IANA时区] " + $iana + ' [' + $api_zh.country + ' ' + $api_zh.city + ']') -ForegroundColor Green
 
         # --- 3. 区域同步 (带中文显示) ---
+        # 兼容说明：Set-WinHomeLocation 在部分 Windows 版本（Server / LTSC / 旧版）
+        # 上不存在，失败时改用注册表方式设置（HKCU\Control Panel\International\Geo）。
         if ($countryCode) {
             try {
                 $regInfo = New-Object System.Globalization.RegionInfo($countryCode)
                 $geoId = $regInfo.GeoId
-                Set-WinHomeLocation -GeoId $geoId
-                
-                # 修改点：增加了 [$api_zh.country] 实现中文显示
-                Write-Host ("[区域同步] 已切换至: " + $regInfo.EnglishName + " [" + $api_zh.country + "] (GeoID: $geoId)") -ForegroundColor Cyan
+                $regionDone = $false
+                if (Get-Command Set-WinHomeLocation -ErrorAction SilentlyContinue) {
+                    try { Set-WinHomeLocation -GeoId $geoId -ErrorAction Stop; $regionDone = $true } catch { $regionDone = $false }
+                }
+                if (-not $regionDone) {
+                    # 回退：直接写注册表（所有 Windows 版本通用）
+                    Set-ItemProperty -Path 'HKCU:\Control Panel\International\Geo' -Name 'Nation' -Value $geoId -ErrorAction Stop
+                    $regionDone = $true
+                }
+                if ($regionDone) {
+                    Write-Host ("[区域同步] 已切换至: " + $regInfo.EnglishName + " [" + $api_zh.country + "] (GeoID: $geoId)") -ForegroundColor Cyan
+                } else {
+                    Write-Host ("[区域同步] 失败: 无法设置区域 " + $countryCode) -ForegroundColor Red
+                }
             } catch {
                 Write-Host ("[区域同步] 失败: 无法识别国家代码 " + $countryCode) -ForegroundColor Red
             }
         }
 
         # --- 4. 时区同步 (带中文显示) ---
-        # 修改点：恢复了带 | 分隔符的中文映射表
+        # 兼容说明：原映射表只有 15 个城市，其他城市靠模糊匹配 Get-TimeZone -List，
+        # 而该列表在不同 Windows 版本/Build 间有增减改名，是换版本出错的主因。
+        # 现扩展为约 70 个城市（基于 CLDR 标准映射），覆盖主流地区，模糊匹配仅作兜底。
         $map = @{
-            'Chicago'='Central Standard Time|中部标准时间'; 'New_York'='Eastern Standard Time|东部标准时间'
-            'Los_Angeles'='Pacific Standard Time|太平洋标准时间'; 'Denver'='Mountain Standard Time|山地标准时间'
-            'London'='GMT Standard Time|格林威治标准时间'; 'Paris'='Romance Standard Time|罗曼斯标准时间'
-            'Berlin'='W. Europe Standard Time|西欧标准时间'; 'Shanghai'='China Standard Time|中国标准时间'
-            'Hong_Kong'='China Standard Time|中国标准时间'; 'Taipei'='Taipei Standard Time|台北标准时间'
-            'Tokyo'='Tokyo Standard Time|东京标准时间'; 'Seoul'='Korea Standard Time|韩国标准时间'
-            'Singapore'='Singapore Standard Time|新加坡标准时间'; 'Bangkok'='SE Asia Standard Time|东南亚标准时间'
-            'Sydney'='AUS Eastern Standard Time|澳洲东部时间'
+            # 美洲
+            'New_York'='Eastern Standard Time|东部标准时间'; 'Chicago'='Central Standard Time|中部标准时间'
+            'Denver'='Mountain Standard Time|山地标准时间'; 'Los_Angeles'='Pacific Standard Time|太平洋标准时间'
+            'Anchorage'='Alaskan Standard Time|阿拉斯加标准时间'; 'Honolulu'='Hawaiian Standard Time|夏威夷标准时间'
+            'Phoenix'='US Mountain Standard Time|美国山地标准时间'; 'Detroit'='Eastern Standard Time|东部标准时间'
+            'Toronto'='Eastern Standard Time|东部标准时间'; 'Vancouver'='Pacific Standard Time|太平洋标准时间'
+            'Montreal'='Eastern Standard Time|东部标准时间'; 'Winnipeg'='Central Standard Time|中部标准时间'
+            'Edmonton'='Mountain Standard Time|山地标准时间'; 'Halifax'='Atlantic Standard Time|大西洋标准时间'
+            'Mexico_City'='Central Standard Time (Mexico)|墨西哥中部标准时间'; 'Sao_Paulo'='E. South America Standard Time|东巴西标准时间'
+            'Buenos_Aires'='Argentina Standard Time|阿根廷标准时间'; 'Santiago'='Pacific SA Standard Time|太平洋南美标准时间'
+            'Lima'='SA Pacific Standard Time|南美太平洋标准时间'; 'Bogota'='SA Pacific Standard Time|南美太平洋标准时间'
+            'Caracas'='Venezuela Standard Time|委内瑞拉标准时间'; 'La_Paz'='SA Western Standard Time|南美西部标准时间'
+            'Quito'='SA Pacific Standard Time|南美太平洋标准时间'; 'Montevideo'='Montevideo Standard Time|蒙得维的亚标准时间'
+            'Asuncion'='Paraguay Standard Time|巴拉圭标准时间'; 'San_Juan'='SA Western Standard Time|南美西部标准时间'
+            # 欧洲
+            'London'='GMT Standard Time|格林威治标准时间'; 'Dublin'='GMT Standard Time|格林威治标准时间'
+            'Lisbon'='GMT Standard Time|格林威治标准时间'; 'Paris'='Romance Standard Time|罗曼斯标准时间'
+            'Berlin'='W. Europe Standard Time|西欧标准时间'; 'Madrid'='Romance Standard Time|罗曼斯标准时间'
+            'Rome'='W. Europe Standard Time|西欧标准时间'; 'Amsterdam'='W. Europe Standard Time|西欧标准时间'
+            'Brussels'='W. Europe Standard Time|西欧标准时间'; 'Vienna'='W. Europe Standard Time|西欧标准时间'
+            'Zurich'='W. Europe Standard Time|西欧标准时间'; 'Stockholm'='W. Europe Standard Time|西欧标准时间'
+            'Oslo'='W. Europe Standard Time|西欧标准时间'; 'Copenhagen'='W. Europe Standard Time|西欧标准时间'
+            'Helsinki'='FLE Standard Time|东欧标准时间'; 'Athens'='GTB Standard Time|东欧标准时间'
+            'Warsaw'='Central European Standard Time|中欧标准时间'; 'Prague'='Central European Standard Time|中欧标准时间'
+            'Budapest'='Central European Standard Time|中欧标准时间'; 'Istanbul'='Turkey Standard Time|土耳其标准时间'
+            'Moscow'='Russian Standard Time|俄罗斯标准时间'; 'Kyiv'='FLE Standard Time|东欧标准时间'
+            'Minsk'='Belarus Standard Time|白俄罗斯标准时间'; 'Bucharest'='GTB Standard Time|东欧标准时间'
+            'Sofia'='FLE Standard Time|东欧标准时间'; 'Belgrade'='Central European Standard Time|中欧标准时间'
+            'Zagreb'='Central European Standard Time|中欧标准时间'
+            # 亚洲
+            'Shanghai'='China Standard Time|中国标准时间'; 'Hong_Kong'='China Standard Time|中国标准时间'
+            'Taipei'='Taipei Standard Time|台北标准时间'; 'Tokyo'='Tokyo Standard Time|东京标准时间'
+            'Seoul'='Korea Standard Time|韩国标准时间'; 'Singapore'='Singapore Standard Time|新加坡标准时间'
+            'Bangkok'='SE Asia Standard Time|东南亚标准时间'; 'Jakarta'='SE Asia Standard Time|东南亚标准时间'
+            'Manila'='Singapore Standard Time|新加坡标准时间'; 'Kuala_Lumpur'='Singapore Standard Time|新加坡标准时间'
+            'Kolkata'='India Standard Time|印度标准时间'; 'Karachi'='Pakistan Standard Time|巴基斯坦标准时间'
+            'Dubai'='Arabian Standard Time|阿拉伯标准时间'; 'Riyadh'='Arabian Standard Time|阿拉伯标准时间'
+            'Doha'='Arabian Standard Time|阿拉伯标准时间'; 'Jerusalem'='Israel Standard Time|以色列标准时间'
+            'Tehran'='Iran Standard Time|伊朗标准时间'; 'Baghdad'='Arabic Standard Time|阿拉伯标准时间'
+            'Almaty'='Central Asia Standard Time|中亚标准时间'; 'Dhaka'='Bangladesh Standard Time|孟加拉标准时间'
+            'Kathmandu'='Nepal Standard Time|尼泊尔标准时间'; 'Colombo'='Sri Lanka Standard Time|斯里兰卡标准时间'
+            'Hanoi'='SE Asia Standard Time|东南亚标准时间'; 'Yangon'='Myanmar Standard Time|缅甸标准时间'
+            'Ulaanbaatar'='Ulaanbaatar Standard Time|乌兰巴托标准时间'
+            # 大洋洲
+            'Sydney'='AUS Eastern Standard Time|澳洲东部时间'; 'Melbourne'='AUS Eastern Standard Time|澳洲东部时间'
+            'Brisbane'='E. Australia Standard Time|澳洲东部标准时间'; 'Perth'='W. Australia Standard Time|澳洲西部标准时间'
+            'Adelaide'='Cen. Australia Standard Time|澳洲中部标准时间'; 'Darwin'='AUS Central Standard Time|澳洲中部标准时间'
+            'Hobart'='Tasmania Standard Time|塔斯马尼亚标准时间'; 'Auckland'='New Zealand Standard Time|新西兰标准时间'
+            'Fiji'='Fiji Standard Time|斐济标准时间'; 'Port_Moresby'='West Pacific Standard Time|西太平洋标准时间'
+            # 非洲
+            'Cairo'='Egypt Standard Time|埃及标准时间'; 'Johannesburg'='South Africa Standard Time|南非标准时间'
+            'Lagos'='W. Central Africa Standard Time|西中非标准时间'; 'Nairobi'='E. Africa Standard Time|东非标准时间'
+            'Casablanca'='Morocco Standard Time|摩洛哥标准时间'; 'Tunis'='W. Europe Standard Time|西欧标准时间'
+            'Algiers'='W. Central Africa Standard Time|西中非标准时间'; 'Accra'='Greenwich Standard Time|格林威治标准时间'
         }
         
         $cityKey = $iana.Split('/')[-1]
@@ -110,22 +170,41 @@ try {
         }
 
         if ($winZone) {
-            cmd /c tzutil /s "$winZone"
-            # 修改点：增加了 [$cnName] 显示中文时区名
-            Write-Host ("[时区同步] 已切换至: " + $winZone + " [" + $cnName + "]") -ForegroundColor Cyan
+            # 先验证该时区 ID 在当前 Windows 版本上确实存在（不同版本时区列表有差异）
+            $zoneExists = Get-TimeZone -List | Where-Object { $_.Id -eq $winZone } | Select-Object -First 1
+            if (-not $zoneExists) {
+                Write-Host ("[时区错误] 时区 ID 不存在于当前 Windows 版本: " + $winZone) -ForegroundColor Red
+            } else {
+                cmd /c tzutil /s "$winZone" 2>$null
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Host ("[时区同步] 已切换至: " + $winZone + " [" + $cnName + "]") -ForegroundColor Cyan
+                } else {
+                    Write-Host ("[时区错误] tzutil 设置失败: " + $winZone + " (退出码 $LASTEXITCODE)") -ForegroundColor Red
+                }
+            }
         } else {
             Write-Host "[时区错误] 无法自动匹配时区" -ForegroundColor Red
         }
     }
 
-    # --- 5. 时间校准 ---
-    try {
-        $res = [System.Net.WebRequest]::Create('https://www.google.com').GetResponse()
-        $dt = [DateTime]::Parse($res.Headers['Date']).ToLocalTime()
-        Set-Date $dt
-        Write-Host ("[时间校准] 当前时间: " + $dt.ToString('yyyy-MM-dd HH:mm:ss')) -ForegroundColor Green
-    } catch {
-        Write-Host "[警告] Google 校时超时" -ForegroundColor Red
+    # --- 5. 时间校准（多源备用：Google → 微软 → Cloudflare）---
+    $timeCalibrated = $false
+    foreach ($timeUrl in @('https://www.google.com', 'https://www.microsoft.com', 'https://www.cloudflare.com')) {
+        try {
+            $req = [System.Net.WebRequest]::Create($timeUrl)
+            $req.Timeout = 5000
+            $res = $req.GetResponse()
+            $dt = [DateTime]::Parse($res.Headers['Date']).ToLocalTime()
+            Set-Date $dt
+            Write-Host ("[时间校准] 当前时间: " + $dt.ToString('yyyy-MM-dd HH:mm:ss') + " (来源: $timeUrl)") -ForegroundColor Green
+            $timeCalibrated = $true
+            break
+        } catch {
+            # 换下一个源继续尝试
+        }
+    }
+    if (-not $timeCalibrated) {
+        Write-Host "[警告] 时间校准失败：所有时间源均不可达" -ForegroundColor Red
     }
 
     Write-Host "--------------------------------------------------" -ForegroundColor Gray
