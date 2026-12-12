@@ -6,7 +6,7 @@ chcp 65001 >nul
 :: --- 2. 自动请求管理员权限（net session 检测，兼容 Win7-Win11；cacls 已弃用）---
 net session >nul 2>&1
 if '%errorlevel%' NEQ '0' (
-    powershell -NoProfile -Command "Start-Process 'cmd.exe' -ArgumentList '/c \"%~f0\" %*' -Verb RunAs"
+    powershell -NoProfile -Command "Start-Process 'cmd.exe' -ArgumentList '/c \"\"%~f0\"\" %*' -Verb RunAs"
     exit /B
 )
 
@@ -123,8 +123,10 @@ try {
         # 修改前记录原值，供回滚（文件在 %TEMP%\Automatic-Time-backup.txt）
         $oldZone = (Get-TimeZone).Id
         $backupFile = Join-Path $env:TEMP 'Automatic-Time-backup.txt'
-        @("Timezone=$oldZone", "Date=$(Get-Date -Format o)") | Set-Content $backupFile -Encoding UTF8
-        Write-Host ("[备份] 原时区 $oldZone 已记录到 $backupFile") -ForegroundColor Gray
+        if (-not $DryRun) {
+            @("Timezone=$oldZone", "Date=$(Get-Date -Format o)") | Set-Content $backupFile -Encoding UTF8
+            Write-Host ("[备份] 原时区 $oldZone 已记录到 $backupFile") -ForegroundColor Gray
+        }
         if ($DryRun) {
             Write-Host "[DryRun] 仅预览：不修改时区、区域与系统时间。去掉 -DryRun 正式运行。" -ForegroundColor Yellow
             exit 0
@@ -245,6 +247,7 @@ try {
             } else {
                 cmd /c tzutil /s "$winZone" 2>$null
                 if ($LASTEXITCODE -eq 0) {
+                    [TimeZoneInfo]::ClearCachedData()
                     Write-Host ("[时区同步] 已切换至: " + $winZone + " [" + $cnName + "]") -ForegroundColor Cyan
                 } else {
                     Write-Host ("[时区错误] tzutil 设置失败: " + $winZone + " (退出码 $LASTEXITCODE)") -ForegroundColor Red
