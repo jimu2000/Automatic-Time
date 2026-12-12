@@ -10,7 +10,7 @@ Double-click to run: automatically syncs your Windows timezone and region from y
 
 | Feature | Description |
 |---------|-------------|
-| **Double-click to run** | No install, no setup — just double-click `修改时间.bat` |
+| **Double-click to run** | No install, no setup — just double-click `sync-time-by-ip.bat` |
 | **Auto admin elevation** | Automatically triggers the UAC prompt; changing timezone/region needs admin rights and the script handles it |
 | **IP-based geolocation** | Calls ipwho.is and other HTTPS services via PowerShell (multi-source fallback) to locate your current IP |
 | **Public IP display** | Shows your public IPv4 and IPv6 addresses |
@@ -26,7 +26,7 @@ Double-click to run: automatically syncs your Windows timezone and region from y
 
 ```mermaid
 flowchart TD
-    A[Double-click 修改时间.bat] --> B{Already admin?}
+    A[Double-click sync-time-by-ip.bat] --> B{Already admin?}
     B -->|No| C[Show UAC elevation prompt]
     C --> B
     B -->|Yes| D[PowerShell calls HTTPS geolocation]
@@ -49,7 +49,7 @@ flowchart TD
 
 ### Usage
 
-1. Download `修改时间.bat` (or clone this repo)
+1. Download `sync-time-by-ip.bat` (or clone this repo)
 2. Double-click to run
 3. Click "Yes" on the UAC prompt
 4. Wait for the location results and automatic setup to finish
@@ -63,7 +63,7 @@ git clone https://github.com/jimu2000/Automatic-Time.git
 
 | File | Description |
 |------|-------------|
-| `修改时间.bat` | Main script: elevation, IP lookup, info display, timezone & region setup |
+| `sync-time-by-ip.bat` | Main script: elevation, IP lookup, info display, timezone & region setup |
 
 ## ❓ FAQ
 
@@ -87,7 +87,7 @@ MIT License — use it however you like.
 
 - Geolocation uses HTTPS free endpoints ipwho.is → ipapi.co → ipinfo.io in order (ip-api.com's free endpoint does not support HTTPS, so it is not used); providers see your public IP and request time.
 - Behind a VPN/proxy you get the exit location; city-level results can be wrong and large multi-timezone countries may match the wrong zone.
-- Preview only: `修改时间.bat -DryRun` shows the lookup and backs up the current timezone without changing timezone, region or clock.
+- Preview only: `sync-time-by-ip.bat -DryRun` shows the lookup and backs up the current timezone without changing timezone, region or clock.
 - Rollback: the previous timezone is saved to `%TEMP%\Automatic-Time-backup.txt`; restore with `tzutil /s "<previous zone>"`.
 - Clock calibration uses the HTTPS Date header (second precision) and skips changes ≤2s; use Windows Time / NTP for precise sync.
 - This project supersedes the former `-ip-` concept repo, which now only redirects here.

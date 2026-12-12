@@ -10,7 +10,7 @@
 
 | 功能 | 说明 |
 |------|------|
-| **双击即用** | 不用安装、不用配置，双击 `修改时间.bat` 即可运行 |
+| **双击即用** | 不用安装、不用配置，双击 `sync-time-by-ip.bat` 即可运行 |
 | **自动请求管理员权限** | 自动弹出 UAC 提权，改时区和区域需要管理员权限，脚本自己处理 |
 | **IP 自动定位** | 通过 PowerShell 调用 ipwho.is 等 HTTPS 服务获取当前 IP 的地理位置（多源备用） |
 | **公网 IP 显示** | 显示公网 IPv4 与 IPv6 地址 |
@@ -26,7 +26,7 @@
 
 ```mermaid
 flowchart TD
-    A[双击 修改时间.bat] --> B{已有管理员权限?}
+    A[双击 sync-time-by-ip.bat] --> B{已有管理员权限?}
     B -->|否| C[弹出 UAC 请求提权]
     C --> B
     B -->|是| D[PowerShell 调用 HTTPS 定位服务]
@@ -49,7 +49,7 @@ flowchart TD
 
 ### 使用方法
 
-1. 下载 `修改时间.bat`（或克隆本仓库）
+1. 下载 `sync-time-by-ip.bat`（或克隆本仓库）
 2. 双击运行
 3. 在弹出的 UAC 窗口点"是"
 4. 等待脚本显示定位结果并自动设置完成
@@ -63,7 +63,7 @@ git clone https://github.com/jimu2000/Automatic-Time.git
 
 | 文件 | 说明 |
 |------|------|
-| `修改时间.bat` | 主脚本：提权、IP 定位、显示信息、设置时区与区域 |
+| `sync-time-by-ip.bat` | 主脚本：提权、IP 定位、显示信息、设置时区与区域 |
 
 ## ❓ 常见问题
 
@@ -87,7 +87,7 @@ MIT License — 随便用。
 
 - 定位源为 HTTPS 免费端点 ipwho.is → ipapi.co → ipinfo.io 依次备用（ip-api.com 免费端点不支持 HTTPS，故不用）；第三方能看到你的公网 IP 与请求时间。
 - VPN/代理下定位的是出口位置；城市级定位可能不准，跨时区大国可能匹配错时区。
-- 预览不修改：`修改时间.bat -DryRun` 只显示定位与原时区备份，不改时区、区域与系统时间。
+- 预览不修改：`sync-time-by-ip.bat -DryRun` 只显示定位与原时区备份，不改时区、区域与系统时间。
 - 回滚：修改前原时区记录在 `%TEMP%\Automatic-Time-backup.txt`，可用 `tzutil /s "<原时区>"` 恢复。
 - 时间校准用 HTTPS Date 头（秒级精度），偏差 ≤2 秒不改；精确校时请用 Windows Time / NTP。
 - 本项目合并了原 `-ip-` 概念仓，后者只保留跳转说明。

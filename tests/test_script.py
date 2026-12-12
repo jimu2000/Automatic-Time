@@ -1,6 +1,6 @@
 import pathlib, re, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-BAT = (ROOT / "修改时间.bat").read_text(encoding="utf-8")
+BAT = (ROOT / "sync-time-by-ip.bat").read_text(encoding="utf-8")
 
 class TestScript(unittest.TestCase):
     def test_no_dead_https_ip_api(self):
