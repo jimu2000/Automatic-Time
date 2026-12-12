@@ -6,7 +6,7 @@ chcp 65001 >nul
 :: --- 2. 自动请求管理员权限（net session 检测，兼容 Win7-Win11；cacls 已弃用）---
 net session >nul 2>&1
 if '%errorlevel%' NEQ '0' (
-    powershell start-process 'cmd.exe' -ArgumentList '/c \"\"%~0\"\"' -verb runas
+    powershell -NoProfile -Command "Start-Process 'cmd.exe' -ArgumentList '/c \"%~f0\" %*' -Verb RunAs"
     exit /B
 )
 
@@ -18,22 +18,27 @@ echo [2/3] 正在探测公网 IP 和全球定位 (请耐心等待)...
 echo --------------------------------------------------
 
 :: --- 3. 智能提取机制 ---
-set "PSFile=%temp%\Full_Sync_%random%.ps1"
-powershell -Command "$c = Get-Content '%~f0' -Encoding UTF8; $i = [array]::IndexOf($c, '::POWERSHELL_START_MARKER'); $c[($i+1)..($c.Count-1)] | Set-Content '%PSFile%' -Encoding UTF8"
+for /f %%G in ('powershell -NoProfile -Command "[guid]::NewGuid().ToString('N')"') do set "GUID=%%G"
+set "PSFile=%temp%\Full_Sync_%GUID%.ps1"
+powershell -NoProfile -Command "$c = Get-Content '%~f0' -Encoding UTF8; $i = [array]::IndexOf($c, '::POWERSHELL_START_MARKER'); if ($i -lt 0) { exit 1 }; $c[($i+1)..($c.Count-1)] | Set-Content '%PSFile%' -Encoding UTF8"
+if errorlevel 1 ( echo [错误] 脚本提取失败 & pause & exit /b 1 )
 
 :: --- 4. 运行提取出的脚本 ---
-powershell -NoProfile -ExecutionPolicy Bypass -File "%PSFile%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%PSFile%" %*
+set "RC=%errorlevel%"
 if exist "%PSFile%" del "%PSFile%"
 
 :: 任务结束
 pause
-exit /b
+exit /b %RC%
 
 :: =============================================================================
 ::POWERSHELL_START_MARKER
 # =============================================================================
 # ↓↓↓ PowerShell 代码开始：已修复双语显示问题 ↓↓↓
 
+param([switch]$DryRun)
+$ErrorActionPreference = 'Stop'
 try {
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
     [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
@@ -45,52 +50,60 @@ try {
     # 现改用 HTTPS 并加两个备用源，各源字段名不同，这里统一映射成 api_en/api_zh 结构。
     $geo = $null
     $geoZh = $null
+    # ip-api.com 免费端点不支持 HTTPS（官方文档），故不用；三源均为 HTTPS 免费端点
     $sources = @(
-        @{ Name='ip-api';    En='https://ip-api.com/json/';     Zh='https://ip-api.com/json/?lang=zh-CN' },
-        @{ Name='ipapi.co';  En='https://ipapi.co/json/';        Zh=$null },
-        @{ Name='ipinfo.io'; En='https://ipinfo.io/json';        Zh=$null }
+        @{ Name='ipwho.is';  En='https://ipwho.is/';        Zh='https://ipwho.is/?lang=zh-CN' },
+        @{ Name='ipapi.co';  En='https://ipapi.co/json/';   Zh=$null },
+        @{ Name='ipinfo.io'; En='https://ipinfo.io/json';   Zh=$null }
     )
     foreach ($src in $sources) {
         try {
             $raw = Invoke-RestMethod -Uri $src.En -TimeoutSec 10 -ErrorAction Stop
-            if ($src.Name -eq 'ip-api') {
-                if ($raw.status -ne 'success') { throw "ip-api 返回失败" }
-                $geo = $raw
-                try { $geoZh = Invoke-RestMethod -Uri $src.Zh -TimeoutSec 10 -ErrorAction Stop } catch { $geoZh = $raw }
+            if ($src.Name -eq 'ipwho.is') {
+                if (-not $raw.success) { throw "ipwho.is 返回失败" }
+                $geo = [PSCustomObject]@{
+                    query = $raw.ip; city = $raw.city; country = $raw.country
+                    countryCode = $raw.country_code; timezone = $raw.timezone.id; regionName = $raw.region
+                }
+                try {
+                    $z = Invoke-RestMethod -Uri $src.Zh -TimeoutSec 10 -ErrorAction Stop
+                    $geoZh = [PSCustomObject]@{ country = $z.country; regionName = $z.region; city = $z.city }
+                } catch { $geoZh = [PSCustomObject]@{ country = $raw.country; regionName = $raw.region; city = $raw.city } }
             } elseif ($src.Name -eq 'ipapi.co') {
                 if ($raw.error) { throw "ipapi.co 返回错误" }
                 $geo = [PSCustomObject]@{
                     query = $raw.ip; city = $raw.city; country = $raw.country_name
-                    countryCode = $raw.country_code; timezone = $raw.timezone
+                    countryCode = $raw.country_code; timezone = $raw.timezone; regionName = $raw.region
                 }
                 $geoZh = [PSCustomObject]@{ country = $raw.country_name; regionName = $raw.region; city = $raw.city }
             } else {
-                # ipinfo.io 的 country 是国家代码，用 RegionInfo 取英文全名
                 $enName = $raw.country
                 try { $enName = (New-Object System.Globalization.RegionInfo($raw.country)).EnglishName } catch {}
                 $geo = [PSCustomObject]@{
                     query = $raw.ip; city = $raw.city; country = $enName
-                    countryCode = $raw.country; timezone = $raw.timezone
+                    countryCode = $raw.country; timezone = $raw.timezone; regionName = $raw.region
                 }
                 $geoZh = [PSCustomObject]@{ country = $enName; regionName = $raw.region; city = $raw.city }
             }
+            if (-not $geo.timezone -or -not $geo.countryCode) { throw "定位结果缺少时区/国家代码" }
             Write-Host ("[定位来源] " + $src.Name) -ForegroundColor Gray
             break
         } catch {
+            $geo = $null
             Write-Host ("[定位] " + $src.Name + " 不可用，尝试下一个...") -ForegroundColor DarkYellow
         }
     }
     if (-not $geo -or -not $geo.timezone) {
         Write-Host "[定位错误] 所有 IP 定位服务均不可达，无法继续同步" -ForegroundColor Red
         Read-Host "请按回车键退出..."
-        exit
+        exit 1
     }
     $api_en = $geo
     $api_zh = $geoZh
 
     # --- 2. 显示网络信息 ---
     $ipv4 = $api_en.query; if (-not $ipv4) { $ipv4 = "未检测到" }
-    $ipv6 = "未检测到"; try { $ipv6 = (Invoke-RestMethod -Uri 'http://api6.ipify.org' -TimeoutSec 3).Trim() } catch {}
+    $ipv6 = "未检测到"; try { $ipv6 = (Invoke-RestMethod -Uri 'https://api6.ipify.org' -TimeoutSec 3).Trim() } catch {}
 
     Write-Host ("`n[公网 IPv4] " + $ipv4) -ForegroundColor Gray
     Write-Host ("[公网 IPv6] " + $ipv6) -ForegroundColor Gray
@@ -106,6 +119,16 @@ try {
         
         # 显示 IANA 时区
         Write-Host ("[IANA时区] " + $iana + ' [' + $api_zh.country + ' ' + $api_zh.city + ']') -ForegroundColor Green
+
+        # 修改前记录原值，供回滚（文件在 %TEMP%\Automatic-Time-backup.txt）
+        $oldZone = (Get-TimeZone).Id
+        $backupFile = Join-Path $env:TEMP 'Automatic-Time-backup.txt'
+        @("Timezone=$oldZone", "Date=$(Get-Date -Format o)") | Set-Content $backupFile -Encoding UTF8
+        Write-Host ("[备份] 原时区 $oldZone 已记录到 $backupFile") -ForegroundColor Gray
+        if ($DryRun) {
+            Write-Host "[DryRun] 仅预览：不修改时区、区域与系统时间。去掉 -DryRun 正式运行。" -ForegroundColor Yellow
+            exit 0
+        }
 
         # --- 3. 区域同步 (带中文显示) ---
         # 兼容说明：Set-WinHomeLocation 在部分 Windows 版本（Server / LTSC / 旧版）
@@ -194,6 +217,7 @@ try {
             'Algiers'='W. Central Africa Standard Time|西中非标准时间'; 'Accra'='Greenwich Standard Time|格林威治标准时间'
         }
         
+        $tzList = Get-TimeZone -List
         $cityKey = $iana.Split('/')[-1]
         $winZone = ''
         $cnName = ''
@@ -206,7 +230,7 @@ try {
         } else {
             # 模糊匹配
             $cleanCity = $cityKey.Replace('_', ' ')
-            $search = Get-TimeZone -List | Where-Object { $_.Id -like "*$cleanCity*" -or $_.DisplayName -like "*$cleanCity*" } | Select-Object -First 1
+            $search = $tzList | Where-Object { $_.Id -like "*$cleanCity*" -or $_.DisplayName -like "*$cleanCity*" } | Select-Object -First 1
             if ($search) { 
                 $winZone = $search.Id
                 $cnName = "自动匹配" 
@@ -215,7 +239,7 @@ try {
 
         if ($winZone) {
             # 先验证该时区 ID 在当前 Windows 版本上确实存在（不同版本时区列表有差异）
-            $zoneExists = Get-TimeZone -List | Where-Object { $_.Id -eq $winZone } | Select-Object -First 1
+            $zoneExists = $tzList | Where-Object { $_.Id -eq $winZone } | Select-Object -First 1
             if (-not $zoneExists) {
                 Write-Host ("[时区错误] 时区 ID 不存在于当前 Windows 版本: " + $winZone) -ForegroundColor Red
             } else {
@@ -237,9 +261,15 @@ try {
         try {
             $req = [System.Net.WebRequest]::Create($timeUrl)
             $req.Timeout = 5000
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
             $res = $req.GetResponse()
-            $dt = [DateTime]::Parse($res.Headers['Date']).ToLocalTime()
-            Set-Date $dt
+            $sw.Stop()
+            $dateHeader = $res.Headers['Date']
+            $res.Close()
+            if (-not $dateHeader) { throw "无 Date 头" }
+            $dt = [DateTime]::Parse($dateHeader, [System.Globalization.CultureInfo]::InvariantCulture).ToLocalTime().AddMilliseconds($sw.ElapsedMilliseconds / 2)
+            $diffSec = [Math]::Abs(($dt - (Get-Date)).TotalSeconds)
+            if ($diffSec -gt 2) { Set-Date $dt }
             Write-Host ("[时间校准] 当前时间: " + $dt.ToString('yyyy-MM-dd HH:mm:ss') + " (来源: $timeUrl)") -ForegroundColor Green
             $timeCalibrated = $true
             break
@@ -254,8 +284,10 @@ try {
     Write-Host "--------------------------------------------------" -ForegroundColor Gray
     Write-Host "任务全部完成！窗口将在 10 秒后自动关闭..." -ForegroundColor White
     Start-Sleep -Seconds 10
+    exit 0
 
 } catch {
     Write-Host ("`n[程序异常] " + $_.Exception.Message) -ForegroundColor Red
     Read-Host "请按回车键退出..."
+    exit 1
 }

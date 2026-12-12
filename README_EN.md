@@ -12,7 +12,7 @@ Double-click to run: automatically syncs your Windows timezone and region from y
 |---------|-------------|
 | **Double-click to run** | No install, no setup — just double-click `修改时间.bat` |
 | **Auto admin elevation** | Automatically triggers the UAC prompt; changing timezone/region needs admin rights and the script handles it |
-| **IP-based geolocation** | Calls ip-api.com via PowerShell to locate your current IP |
+| **IP-based geolocation** | Calls ipwho.is and other HTTPS services via PowerShell (multi-source fallback) to locate your current IP |
 | **Public IP display** | Shows your public IPv4 and IPv6 addresses |
 | **Location display** | Shows country, region, and city, in Chinese and English |
 | **IANA timezone display** | Shows the IANA timezone for your IP (e.g. Asia/Shanghai) |
@@ -29,7 +29,7 @@ flowchart TD
     A[Double-click 修改时间.bat] --> B{Already admin?}
     B -->|No| C[Show UAC elevation prompt]
     C --> B
-    B -->|Yes| D[PowerShell calls ip-api.com]
+    B -->|Yes| D[PowerShell calls HTTPS geolocation]
     D --> E[Get IP geolocation]
     E --> F[Show public IPv4 / IPv6]
     F --> G[Show country / region / city]
@@ -44,7 +44,7 @@ flowchart TD
 ### Requirements
 
 - Windows 10 / Windows 11
-- Internet access (to query ip-api.com for IP geolocation)
+- Internet access (to query HTTPS geolocation services)
 - Administrator rights (the script requests UAC elevation automatically)
 
 ### Usage
@@ -71,7 +71,7 @@ git clone https://github.com/jimu2000/Automatic-Time.git
 A: No. Changing the Windows timezone and region requires administrator rights. The script requests them automatically — just click "Yes".
 
 **Q: The location is wrong. What gives?**
-A: Location comes from ip-api.com's IP database. If you're behind a proxy or VPN, it shows the proxy exit's location, not your real one — that's expected.
+A: Location comes from IP databases such as ipwho.is. If you're behind a proxy or VPN, it shows the proxy exit's location, not your real one — that's expected.
 
 **Q: The window flashes and disappears before I can read it?**
 A: The script has a built-in anchor that keeps the result window open. If it still closes instantly, your antivirus may be blocking it — whitelist the script and try again.
@@ -82,3 +82,12 @@ A: No, it takes effect immediately — the taskbar clock updates to the new time
 ## 📄 License
 
 MIT License — use it however you like.
+
+## ⚠️ Limitations, privacy and rollback
+
+- Geolocation uses HTTPS free endpoints ipwho.is → ipapi.co → ipinfo.io in order (ip-api.com's free endpoint does not support HTTPS, so it is not used); providers see your public IP and request time.
+- Behind a VPN/proxy you get the exit location; city-level results can be wrong and large multi-timezone countries may match the wrong zone.
+- Preview only: `修改时间.bat -DryRun` shows the lookup and backs up the current timezone without changing timezone, region or clock.
+- Rollback: the previous timezone is saved to `%TEMP%\Automatic-Time-backup.txt`; restore with `tzutil /s "<previous zone>"`.
+- Clock calibration uses the HTTPS Date header (second precision) and skips changes ≤2s; use Windows Time / NTP for precise sync.
+- This project supersedes the former `-ip-` concept repo, which now only redirects here.
